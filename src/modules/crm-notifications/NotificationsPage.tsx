@@ -13,6 +13,9 @@ import {
 import { userDisplayName } from '../../shared/auth/types'
 import { addRecipient, createTelegramLink, disableRecipient, listMessagingAccounts, listRecipients } from './api'
 import {
+  BOT_OPTIONS,
+  CRM_BOT_CODE,
+  botLabel,
   connectionLabel,
   type MessagingAccount,
   type NotificationRecipient,
@@ -43,6 +46,7 @@ export function NotificationsPage() {
   const [query, setQuery] = useState('')
   const [departmentId, setDepartmentId] = useState('')
   const [selectedUserId, setSelectedUserId] = useState('')
+  const [botCode, setBotCode] = useState(CRM_BOT_CODE)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,7 +62,15 @@ export function NotificationsPage() {
     return map
   }, [accounts])
 
-  const recipientIds = useMemo(() => new Set(recipients.filter((row) => row.is_active).map((row) => row.user_id)), [recipients])
+  const visibleRecipients = useMemo(
+    () => recipients.filter((row) => row.bot_code === botCode),
+    [recipients, botCode],
+  )
+
+  const recipientIds = useMemo(
+    () => new Set(visibleRecipients.filter((row) => row.is_active).map((row) => row.user_id)),
+    [visibleRecipients],
+  )
 
   const visibleUsers = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -76,12 +88,12 @@ export function NotificationsPage() {
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const [nextRecipients, nextAccounts] = await Promise.all([
       listRecipients(signal),
-      listMessagingAccounts(signal).catch(() => [] as MessagingAccount[]),
+      listMessagingAccounts(botCode, signal).catch(() => [] as MessagingAccount[]),
     ])
     setRecipients(nextRecipients)
     setAccounts(nextAccounts)
     return { recipients: nextRecipients, accounts: nextAccounts }
-  }, [])
+  }, [botCode])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -128,8 +140,8 @@ export function NotificationsPage() {
       }
       void refresh()
         .then((next) => {
-          const account = next.accounts.find((row) => row.user_id === linkUserId)
-          const recipient = next.recipients.find((row) => row.user_id === linkUserId)
+          const account = next.accounts.find((row) => row.user_id === linkUserId && row.bot_code === botCode)
+          const recipient = next.recipients.find((row) => row.user_id === linkUserId && row.bot_code === botCode)
           const status = account?.connection_status ?? recipient?.connection_status
           if (status === 'connected') {
             setNotice('Telegram подключён.')
@@ -139,7 +151,7 @@ export function NotificationsPage() {
         .catch(() => undefined)
     }, POLL_MS)
     return () => window.clearInterval(timer)
-  }, [linkUserId, refresh])
+  }, [linkUserId, refresh, botCode])
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true)
@@ -163,10 +175,12 @@ export function NotificationsPage() {
   async function handleAdd() {
     if (!selectedUserId) return
     await run(async () => {
-      const created = await addRecipient(selectedUserId)
-      await refresh()
-      if (created.connection_status !== 'connected') {
-        const nextLink = await createTelegramLink(selectedUserId)
+      const created = await addRecipient(selectedUserId, botCode)
+      const next = await refresh()
+      const account = next.accounts.find((row) => row.user_id === selectedUserId && row.bot_code === botCode)
+      const status = account?.connection_status ?? created.connection_status
+      if (status !== 'connected') {
+        const nextLink = await createTelegramLink(selectedUserId, botCode)
         setLink(nextLink)
         setLinkUserId(selectedUserId)
       } else {
@@ -178,7 +192,7 @@ export function NotificationsPage() {
 
   async function handleConnect(userId: string) {
     await run(async () => {
-      const nextLink = await createTelegramLink(userId)
+      const nextLink = await createTelegramLink(userId, botCode)
       setLink(nextLink)
       setLinkUserId(userId)
     }, 'Ссылка для подключения Telegram создана.')
@@ -202,7 +216,7 @@ export function NotificationsPage() {
       <header className="page-header">
         <p className="eyebrow">CRM</p>
         <h1>Telegram-уведомления</h1>
-        <p className="muted">Получатели события «создан бланк проекта».</p>
+        <p className="muted">Получатели события «создан бланк проекта». Бот задаётся кодом `bot_code`.</p>
       </header>
 
       {error ? <p className="banner error">{error}</p> : null}
@@ -223,6 +237,23 @@ export function NotificationsPage() {
                 {departments.map((department) => (
                   <option key={department.id} value={department.id}>
                     {department.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Бот
+              <select
+                value={botCode}
+                onChange={(event) => {
+                  setBotCode(event.target.value)
+                  setLink(null)
+                  setLinkUserId('')
+                }}
+              >
+                {BOT_OPTIONS.map((bot) => (
+                  <option key={bot.code} value={bot.code}>
+                    {bot.name} ({bot.code})
                   </option>
                 ))}
               </select>
@@ -248,7 +279,7 @@ export function NotificationsPage() {
               departments={departments}
             />
           ) : null}
-          <button type="button" className="primary" disabled={busy || !selectedUserId} onClick={() => void handleAdd()}>
+          <button type="button" className="primary" disabled={busy || !selectedUserId || !botCode} onClick={() => void handleAdd()}>
             Добавить и подключить Telegram
           </button>
         </section>
@@ -257,7 +288,7 @@ export function NotificationsPage() {
           <h2>Подключение бота</h2>
           {link ? (
             <div className="link-box">
-              <p>Откройте ссылку и нажмите `/start` в CRM-боте.</p>
+              <p>Откройте ссылку и нажмите `/start` в боте {botLabel(link.bot_code || botCode)}.</p>
               <a className="primary link-button" href={link.deep_link} target="_blank" rel="noreferrer">
                 Открыть Telegram
               </a>
@@ -278,13 +309,14 @@ export function NotificationsPage() {
           </button>
         </div>
         {loading ? <p className="muted">Загружаем список…</p> : null}
-        {!loading && recipients.length === 0 ? <p className="muted">Получателей пока нет.</p> : null}
-        {recipients.length > 0 ? (
+        {!loading && visibleRecipients.length === 0 ? <p className="muted">Получателей пока нет.</p> : null}
+        {visibleRecipients.length > 0 ? (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Сотрудник</th>
+                  <th>Бот</th>
                   <th>Канал</th>
                   <th>Статус Telegram</th>
                   <th>Активен</th>
@@ -292,7 +324,7 @@ export function NotificationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {recipients.map((recipient) => {
+                {visibleRecipients.map((recipient) => {
                   const account = accountsByUser.get(recipient.user_id)
                   const status = account?.connection_status ?? recipient.connection_status
                   return (
@@ -301,6 +333,7 @@ export function NotificationsPage() {
                         <strong>{recipient.name || recipient.email}</strong>
                         <div className="muted">{recipient.email}</div>
                       </td>
+                      <td>{botLabel(recipient.bot_code)}</td>
                       <td>{recipient.channel}</td>
                       <td>
                         <span className={`status status-${status}`}>{connectionLabel(status)}</span>
@@ -324,7 +357,7 @@ export function NotificationsPage() {
                             onClick={() => {
                               setSelectedUserId(recipient.user_id)
                               void run(async () => {
-                                await addRecipient(recipient.user_id)
+                                await addRecipient(recipient.user_id, recipient.bot_code || botCode)
                                 await refresh()
                               }, 'Получатель снова включён.')
                             }}

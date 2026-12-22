@@ -1,5 +1,6 @@
 import { apiRequest, asList } from '../../shared/api/client'
 import {
+  CRM_BOT_CODE,
   PROJECT_FORM_CREATED,
   TELEGRAM_CHANNEL,
   type MessagingAccount,
@@ -19,6 +20,7 @@ function asRecipient(row: Record<string, unknown>): NotificationRecipient {
     name: String(row.name ?? ''),
     email: String(row.email ?? ''),
     channel: String(row.channel ?? TELEGRAM_CHANNEL),
+    bot_code: String(row.bot_code ?? CRM_BOT_CODE),
     is_active: row.is_active !== false,
     connection_status: String(row.connection_status ?? 'unknown'),
     created_at: String(row.created_at ?? ''),
@@ -37,13 +39,14 @@ export async function listRecipients(signal?: AbortSignal): Promise<Notification
     .map(asRecipient)
 }
 
-export async function addRecipient(userId: string): Promise<NotificationRecipient> {
+export async function addRecipient(userId: string, botCode: string): Promise<NotificationRecipient> {
   const data = await apiRequest<unknown>('/crm/notification-recipients', {
     method: 'POST',
     body: JSON.stringify({
       event_type: PROJECT_FORM_CREATED,
       user_id: userId,
       channel: TELEGRAM_CHANNEL,
+      bot_code: botCode,
     }),
   })
   const row = asRecord(data)
@@ -55,21 +58,26 @@ export async function disableRecipient(id: number): Promise<void> {
   await apiRequest(`/crm/notification-recipients/${id}`, { method: 'DELETE' })
 }
 
-export async function createTelegramLink(userId: string): Promise<TelegramLink> {
-  const data = await apiRequest<unknown>(`/crm/messaging/users/${encodeURIComponent(userId)}/telegram-link`, {
-    method: 'POST',
-  })
+export async function createTelegramLink(userId: string, botCode: string): Promise<TelegramLink> {
+  const data = await apiRequest<unknown>(
+    `/crm/messaging/bots/${encodeURIComponent(botCode)}/users/${encodeURIComponent(userId)}/telegram-link`,
+    { method: 'POST' },
+  )
   const row = asRecord(data)
   if (!row?.deep_link) throw new Error('Сервер не вернул ссылку Telegram')
   return {
     recipient_id: String(row.recipient_id ?? ''),
+    bot_code: String(row.bot_code ?? botCode),
     deep_link: String(row.deep_link),
     expires_at: String(row.expires_at ?? ''),
   }
 }
 
-export async function listMessagingAccounts(signal?: AbortSignal): Promise<MessagingAccount[]> {
-  const data = await apiRequest<unknown>('/crm/messaging/accounts', { signal })
+export async function listMessagingAccounts(botCode: string, signal?: AbortSignal): Promise<MessagingAccount[]> {
+  const data = await apiRequest<unknown>(
+    `/crm/messaging/accounts?bot_code=${encodeURIComponent(botCode)}`,
+    { signal },
+  )
   return asList(data)
     .map((row) => asRecord(row))
     .filter((row): row is Record<string, unknown> => Boolean(row))
@@ -80,6 +88,7 @@ export async function listMessagingAccounts(signal?: AbortSignal): Promise<Messa
       email: String(row.email ?? ''),
       provider: String(row.provider ?? ''),
       source_system: String(row.source_system ?? ''),
+      bot_code: String(row.bot_code ?? botCode),
       external_recipient_id: String(row.external_recipient_id ?? ''),
       connection_status: String(row.connection_status ?? 'unknown'),
       is_active: row.is_active !== false,

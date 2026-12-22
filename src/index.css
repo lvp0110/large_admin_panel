@@ -228,7 +228,7 @@ button:disabled {
 
 .filters {
   display: grid;
-  grid-template-columns: 1fr 180px;
+  grid-template-columns: 1fr 160px 180px;
   gap: 12px;
 }
 
