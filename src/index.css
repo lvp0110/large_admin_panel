@@ -49,8 +49,7 @@ p {
 }
 
 .login-card,
-.card,
-.placeholder-card {
+.card {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -81,14 +80,17 @@ p {
   color: var(--muted);
 }
 
-label {
+.login-card label,
+.page label {
   display: grid;
   gap: 6px;
   font-size: 14px;
 }
 
-input,
-select {
+.login-card input,
+.login-card select,
+.page input,
+.page select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -96,15 +98,19 @@ select {
   background: #fff;
 }
 
-button,
-.link-button {
+.login-card button,
+.page button,
+.link-button,
+.sidebar button {
   border: 0;
   border-radius: 10px;
   padding: 10px 14px;
   cursor: pointer;
 }
 
-button:disabled {
+.login-card button:disabled,
+.page button:disabled,
+.sidebar button:disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -118,13 +124,14 @@ button:disabled {
   justify-content: center;
 }
 
-.ghost {
+.page .ghost,
+.sidebar .ghost {
   background: transparent;
   color: inherit;
   border: 1px solid var(--line);
 }
 
-.ghost.danger {
+.page .ghost.danger {
   color: var(--danger);
 }
 
@@ -203,6 +210,18 @@ button:disabled {
   padding: 28px;
 }
 
+.main:has(.admin-page),
+.main:has(.coworker-fallback) {
+  padding: 0;
+  background: #0f1419;
+}
+
+.coworker-fallback {
+  min-height: 100vh;
+  padding: 24px 16px;
+  color: #94a3b8;
+}
+
 .page {
   display: grid;
   gap: 18px;
@@ -219,8 +238,7 @@ button:disabled {
   gap: 16px;
 }
 
-.card,
-.placeholder-card {
+.card {
   padding: 20px;
   display: grid;
   gap: 14px;
@@ -250,13 +268,13 @@ button:disabled {
   overflow: auto;
 }
 
-table {
+.page table {
   width: 100%;
   border-collapse: collapse;
 }
 
-th,
-td {
+.page th,
+.page td {
   text-align: left;
   padding: 12px 8px;
   border-bottom: 1px solid var(--line);

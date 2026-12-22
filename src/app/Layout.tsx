@@ -19,7 +19,12 @@ export function Layout() {
             <div key={group.id} className="nav-group">
               <p>{group.title}</p>
               {group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? 'active' : '')}>
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/notifications'}
+                  className={({ isActive }) => (isActive ? 'active' : '')}
+                >
                   {item.label}
                 </NavLink>
               ))}

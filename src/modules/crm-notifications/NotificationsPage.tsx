@@ -72,6 +72,12 @@ export function NotificationsPage() {
     [visibleRecipients],
   )
 
+  const usersById = useMemo(() => {
+    const map = new Map<string, DirectoryUser>()
+    for (const user of users) map.set(user.user_id, user)
+    return map
+  }, [users])
+
   const visibleUsers = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return users
@@ -132,14 +138,16 @@ export function NotificationsPage() {
 
   useEffect(() => {
     if (!linkUserId) return
+    const controller = new AbortController()
     const started = Date.now()
     const timer = window.setInterval(() => {
       if (Date.now() - started > POLL_LIMIT_MS) {
         window.clearInterval(timer)
         return
       }
-      void refresh()
+      void refresh(controller.signal)
         .then((next) => {
+          if (controller.signal.aborted) return
           const account = next.accounts.find((row) => row.user_id === linkUserId && row.bot_code === botCode)
           const recipient = next.recipients.find((row) => row.user_id === linkUserId && row.bot_code === botCode)
           const status = account?.connection_status ?? recipient?.connection_status
@@ -150,7 +158,10 @@ export function NotificationsPage() {
         })
         .catch(() => undefined)
     }, POLL_MS)
-    return () => window.clearInterval(timer)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
   }, [linkUserId, refresh, botCode])
 
   async function run(action: () => Promise<void>, success: string) {
@@ -273,7 +284,7 @@ export function NotificationsPage() {
           </label>
           {selectedUserId ? (
             <SelectedUserMeta
-              user={users.find((user) => user.user_id === selectedUserId) ?? null}
+              user={usersById.get(selectedUserId) ?? null}
               roles={roles}
               positions={positions}
               departments={departments}

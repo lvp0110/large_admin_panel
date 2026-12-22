@@ -1,3 +1,5 @@
+import { dispatchUnauthorized, readCookie, refreshSession } from './session'
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -16,14 +18,6 @@ type Envelope<T> = {
 
 const READ_TIMEOUT_MS = 15_000
 const WRITE_TIMEOUT_MS = 30_000
-
-function readCookie(name: string): string {
-  const prefix = `${name}=`
-  for (const part of document.cookie ? document.cookie.split('; ') : []) {
-    if (part.startsWith(prefix)) return decodeURIComponent(part.slice(prefix.length))
-  }
-  return ''
-}
 
 export function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
@@ -59,8 +53,6 @@ function bindSignal(parent: AbortSignal | undefined, ms: number) {
   }
 }
 
-let refreshInFlight: Promise<boolean> | null = null
-
 async function parseBody(response: Response): Promise<unknown> {
   if (response.status === 204) return null
   const type = response.headers.get('content-type') || ''
@@ -78,36 +70,6 @@ function errorMessage(body: unknown, fallback: string): string {
   if (typeof row.error === 'string' && row.error.trim()) return row.error
   if (typeof row.message === 'string' && row.message.trim()) return row.message
   return fallback
-}
-
-async function refreshSession(): Promise<boolean> {
-  if (refreshInFlight) return refreshInFlight
-  refreshInFlight = (async () => {
-    const csrf = readCookie('csrf_token')
-    if (!csrf) return false
-    const timed = bindSignal(undefined, READ_TIMEOUT_MS)
-    try {
-      const response = await fetch('/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          accept: 'application/json',
-          'X-CSRF-Token': csrf,
-        },
-        signal: timed.signal,
-      })
-      return response.ok
-    } catch {
-      return false
-    } finally {
-      timed.finish()
-    }
-  })()
-  try {
-    return await refreshInFlight
-  } finally {
-    refreshInFlight = null
-  }
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
@@ -148,6 +110,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retrie
     !init.signal?.aborted
   ) {
     if (await refreshSession()) return apiRequest<T>(path, init, true)
+    dispatchUnauthorized()
   }
 
   const body = await parseBody(response)
